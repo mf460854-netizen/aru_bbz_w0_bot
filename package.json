@@ -1,0 +1,32 @@
+{
+  "name": "wa-bot",
+  "version": "1.0.0",
+  "description": "Multi-session WhatsApp bot with Telegram pairing",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "npm:dexbaileys@1.9.0",
+    "dotenv": "latest",
+    "pino": "latest",
+    "telegraf": "latest",
+    "jimp": "^1.6.1",
+    "sharp": "latest",
+    "axios": "^1.13.6",
+    "cheerio": "^1.0.0",
+    "yt-search": "^2.13.1",
+    "form-data": "^4.0.0",
+    "@distube/ytdl-core": "^4.16.12",
+    "youtubei.js": "^10.5.0",
+    "ffmpeg-static": "^5.2.0"
+  },
+  "optionalDependencies": {
+    "yt-dlp-exec": "^1.0.2",
+    "pdf-parse": "^1.1.1",
+    "mammoth": "^1.8.0"
+  }
+}

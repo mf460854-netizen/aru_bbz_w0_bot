@@ -1,0 +1,3 @@
+const crypto=require('crypto');
+const Q=ctx=>{let t=(ctx.raw||'').trim();if(!t&&ctx.msg){const q=ctx.msg.message&&ctx.msg.message.contextInfo&&ctx.msg.message.contextInfo.quotedMessage;if(q)t=((q.conversation)||(q.extendedTextMessage&&q.extendedTextMessage.text)||'').trim();}return t;};
+module.exports={name:'bubbletext',category:'text',description:'bubbletext transform',run:async(ctx)=>{const t=Q(ctx);return ctx.reply(t?(t.split('').map(c=>{const n=c.charCodeAt(0);return n>=97&&n<=122?String.fromCharCode(0x24d0+n-97):n>=65&&n<=90?String.fromCharCode(0x24b6+n-65):n>=48&&n<=57?String.fromCharCode(0x2460+n-48):c}).join('')):'.bubbletext <text or reply>')}};

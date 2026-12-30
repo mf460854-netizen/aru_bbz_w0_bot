@@ -1,0 +1,3 @@
+const crypto=require('crypto');
+const Q=ctx=>{let t=(ctx.raw||'').trim();if(!t&&ctx.msg){const q=ctx.msg.message&&ctx.msg.message.contextInfo&&ctx.msg.message.contextInfo.quotedMessage;if(q)t=((q.conversation)||(q.extendedTextMessage&&q.extendedTextMessage.text)||'').trim();}return t;};
+module.exports={name:'fancify',category:'text',description:'fancify transform',run:async(ctx)=>{const t=Q(ctx);return ctx.reply(t?(t.split('').map(c=>{const n=c.charCodeAt(0);return n>=97&&n<=122?String.fromCharCode(0x1d5ba+n-97):n>=65&&n<=90?String.fromCharCode(0x1d5a0+n-65):c}).join('')):'.fancify <text or reply>')}};

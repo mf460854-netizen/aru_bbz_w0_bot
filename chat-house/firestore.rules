@@ -1,0 +1,305 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'mdfaruq0194@gmail.com'
+      );
+    }
+
+    function isValidUrlOptional(val) {
+      return val is string && val.size() <= 500;
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    function isGroupOwnerOrAdmin(groupId) {
+      return isAdmin() || (
+        isGroupMember(groupId) &&
+        get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
+      );
+    }
+
+    // Validation Blueprints (no resource/diff calls allowed inside)
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'username', 'displayName', 'online', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'avatarUrl', 'coverUrl', 'bio', 'online', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9_]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('avatarUrl' in data) || isValidUrlOptional(data.avatarUrl))
+        && (!('coverUrl' in data) || isValidUrlOptional(data.coverUrl))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 300))
+        && data.online is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'showOnlineStatus', 'showLastSeen', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'showOnlineStatus', 'showLastSeen', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 180
+        && data.showOnlineStatus is bool
+        && data.showLastSeen is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'description', 'isLocked', 'slowModeSeconds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'logoUrl', 'coverUrl', 'isLocked', 'slowModeSeconds', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 400
+        && (!('logoUrl' in data) || isValidUrlOptional(data.logoUrl))
+        && (!('coverUrl' in data) || isValidUrlOptional(data.coverUrl))
+        && data.isLocked is bool
+        && data.slowModeSeconds is number && data.slowModeSeconds >= 0 && data.slowModeSeconds <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupMember(data) {
+      return data.keys().hasAll(['userId', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['userId', 'role', 'joinedAt'])
+        && data.userId is string && isValidId(data.userId)
+        && data.role is string && data.role in ['member', 'moderator', 'admin', 'owner']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['groupId', 'senderId', 'senderName', 'type', 'content', 'deletedForEveryone', 'isEdited', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['groupId', 'senderId', 'senderName', 'type', 'content', 'mediaUrl', 'deletedForEveryone', 'isEdited', 'createdAt', 'updatedAt'])
+        && data.groupId is string && isValidId(data.groupId)
+        && data.senderId is string && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.type is string && data.type in ['text', 'image', 'video', 'audio', 'voice', 'document', 'system']
+        && data.content is string && data.content.size() <= 4000
+        && (!('mediaUrl' in data) || isValidUrlOptional(data.mediaUrl))
+        && data.deletedForEveryone is bool
+        && data.isEdited is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'message', 'isRead', 'createdAt'])
+        && data.userId is string && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    // Connection check doc (read-only)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Trusted Admin Allowlist (client writes strictly forbidden)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Public User Profiles (PII-free)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserPublic(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'coverUrl', 'bio', 'online', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+
+      // Isolated Private PII Subcollection
+      match /private/{docId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(docId) && (request.auth.uid == userId || isAdmin());
+        allow list: if false;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && request.auth.uid == userId
+          && isValidUserPrivate(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              request.auth.uid == userId &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['showOnlineStatus', 'showLastSeen', 'updatedAt'])
+            )
+          );
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Community Groups
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId);
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isGroupOwnerOrAdmin(groupId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'logoUrl', 'coverUrl', 'isLocked', 'slowModeSeconds', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(groupId) && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      // Group Members Subcollection (Master Gate source of truth)
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(memberId) && (isGroupMember(groupId) || isAdmin());
+        allow list: if isSignedIn() && (isGroupMember(groupId) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(memberId)
+          && isValidGroupMember(incoming())
+          && incoming().joinedAt == request.time
+          && exists(/databases/$(database)/documents/groups/$(groupId))
+          && (
+            (request.auth.uid == memberId && incoming().userId == request.auth.uid && incoming().role == 'member') ||
+            (request.auth.uid == memberId && incoming().userId == request.auth.uid && incoming().role == 'owner'
+              && get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid) ||
+            isAdmin()
+          );
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(memberId)
+          && isValidGroupMember(incoming())
+          && incoming().userId == existing().userId
+          && incoming().joinedAt == existing().joinedAt
+          && isGroupOwnerOrAdmin(groupId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+        allow delete: if isVerified()
+          && isValidId(groupId)
+          && isValidId(memberId)
+          && (request.auth.uid == memberId || isGroupOwnerOrAdmin(groupId));
+      }
+
+      // Group Chat Messages Subcollection
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(messageId) && (isGroupMember(groupId) || isAdmin());
+        allow list: if isSignedIn() && (isGroupMember(groupId) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().groupId == groupId
+          && incoming().senderId == request.auth.uid
+          && incoming().deletedForEveryone == false
+          && incoming().isEdited == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/groups/$(groupId))
+          && (isGroupMember(groupId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().groupId == existing().groupId
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().deletedForEveryone == false
+          && (
+            isAdmin() ||
+            (
+              request.auth.uid == existing().senderId &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['content', 'isEdited', 'updatedAt'])
+            ) ||
+            (
+              (request.auth.uid == existing().senderId || isGroupOwnerOrAdmin(groupId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['deletedForEveryone', 'content', 'updatedAt'])
+            )
+          );
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Per-User Notifications (Strictly owner-scoped)
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if false;
+      allow update: if isVerified()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == existing().userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Chat House",
+  "description": "Advanced Group Chat, Social Community, Bot & API Platform",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
